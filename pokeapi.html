@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pokédex</title>
+    <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+    <nav class="top-nav" aria-label="Main menu">
+        <a href="index.html">Inicio</a>
+        <a href="pokeapi.html">Pokédex</a>
+        <a href="animacion.html">Animación</a>
+        <a href="mario.html">Mario</a>
+    </nav>
+
+    <div class="page-wrap">
+        <h1 id="welcome">Pokédex</h1>
+        <div class="subtitle">Busca Pokémons por nombre — escribe y verás resultados al instante</div>
+
+        <div class="search-row">
+            <input id="search" class="search-input" placeholder="Escribe el nombre (ej. pikachu)" autocomplete="off">
+            <div id="info" class="info">Cargando...</div>
+        </div>
+
+        <div id="results" aria-live="polite"></div>
+    </div>
+
+    <div id="aura" aria-hidden="true"></div>
+    <script src="miscript.js" defer></script>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', async () => {
+        const input = document.getElementById('search');
+        const results = document.getElementById('results');
+        const info = document.getElementById('info');
+        let pokemons = [];
+
+        info.textContent = 'Cargando lista...';
+        try{
+            const res = await fetch('https://pokeapi.co/api/v2/pokemon?limit=100000');
+            const data = await res.json();
+            pokemons = data.results.map(p => {
+                const parts = p.url.split('/').filter(Boolean);
+                const id = parts[parts.length - 1];
+                const image = `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${id}.png`;
+                return { name: p.name, id, image };
+            });
+            info.textContent = `${pokemons.length} pokemones cargados`;
+        } catch(err){
+            console.error(err);
+            info.textContent = 'Error cargando pokemons';
+        }
+
+        function renderList(list){
+            results.innerHTML = '';
+            if(!list.length){ results.innerHTML = '<div class="empty">No hay resultados</div>'; return; }
+            list.slice(0,200).forEach(p =>{
+                const a = document.createElement('a');
+                a.className = 'poke-card';
+                a.href = '#';
+                a.dataset.id = p.id;
+                a.innerHTML = `<img loading="lazy" src="${p.image}" alt="${p.name}"><div class="pname">${p.name}</div>`;
+                results.appendChild(a);
+            });
+        }
+
+        let last = 0, timer;
+        // Prevent automatic page jump when focusing the input (keep page static)
+        let savedScroll = { x: window.scrollX || 0, y: window.scrollY || 0 };
+        document.addEventListener('touchstart', ()=>{ savedScroll = { x: window.scrollX || 0, y: window.scrollY || 0 }; }, {passive:true});
+        document.addEventListener('mousedown', ()=>{ savedScroll = { x: window.scrollX || 0, y: window.scrollY || 0 }; });
+        input.addEventListener('focus', ()=>{ setTimeout(()=> window.scrollTo(savedScroll.x, savedScroll.y), 0); });
+        input.addEventListener('input', (e)=>{
+            const q = e.target.value.trim().toLowerCase();
+            clearTimeout(timer);
+            timer = setTimeout(()=>{
+                if(!q){ results.innerHTML = ''; info.textContent = `${pokemons.length} pokemones cargados`; return; }
+                const filtered = pokemons.filter(p => p.name.includes(q));
+                info.textContent = `Resultados: ${filtered.length}`;
+                renderList(filtered);
+            }, 120);
+        });
+
+        // --- Modal markup (insert into body) ---
+        const modal = document.createElement('div');
+        modal.id = 'modal';
+        modal.className = 'modal';
+        modal.innerHTML = `
+            <div class="modal-dialog" role="dialog" aria-modal="true">
+                <div class="modal-side">
+                    <img id="m-img" src="" alt=""> 
+                    <div id="m-id" class="info" style="margin-top:8px"></div>
+                </div>
+                <div class="modal-body">
+                    <div class="modal-head">
+                        <div>
+                            <div id="m-name" class="modal-title"></div>
+                            <div id="m-types" class="types"></div>
+                        </div>
+                        <button class="close-btn" aria-label="Cerrar">✕</button>
+                    </div>
+                    <div id="m-abilities" class="abilities"></div>
+                    <table id="m-stats" class="stats-table" aria-hidden="false"></table>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(modal);
+
+        const modalDialog = modal.querySelector('.modal-dialog');
+        const closeBtn = modal.querySelector('.close-btn');
+        function showModal(){ modal.classList.add('show'); document.body.style.overflow = 'hidden'; }
+        function hideModal(){ modal.classList.remove('show'); document.body.style.overflow = ''; }
+
+        // Close handlers
+        closeBtn.addEventListener('click', hideModal);
+        modal.addEventListener('click', (ev)=>{ if(ev.target === modal) hideModal(); });
+
+        // Delegate clicks on cards to open modal with details
+        results.addEventListener('click', async (ev)=>{
+            const el = ev.target.closest('.poke-card');
+            if(!el) return;
+            ev.preventDefault();
+            const id = el.dataset.id;
+            if(!id) return;
+
+            // show loading state
+            const img = document.getElementById('m-img');
+            const mName = document.getElementById('m-name');
+            const mId = document.getElementById('m-id');
+            const mTypes = document.getElementById('m-types');
+            const mAbilities = document.getElementById('m-abilities');
+            const mStats = document.getElementById('m-stats');
+
+            mName.textContent = 'Cargando...'; mId.textContent = '';
+            img.src = ''; mTypes.innerHTML = ''; mAbilities.innerHTML = ''; mStats.innerHTML = '';
+            showModal();
+
+            try{
+                const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${id}/`);
+                if(!res.ok) throw new Error('No se encontró');
+                const d = await res.json();
+
+                // image
+                img.src = d.sprites.other?.['official-artwork']?.front_default || d.sprites.front_default || '';
+                img.alt = d.name;
+
+                mName.textContent = `${d.name} `;
+                mId.textContent = `#${d.id}`;
+
+                // types
+                mTypes.innerHTML = '';
+                d.types.forEach(t =>{
+                    const sp = document.createElement('span');
+                    sp.className = 'type-badge';
+                    sp.textContent = t.type.name;
+                    mTypes.appendChild(sp);
+                });
+
+                // abilities
+                mAbilities.innerHTML = '<strong>Habilidades:</strong> ' + d.abilities.map(a=>a.ability.name).join(', ');
+
+                // stats
+                mStats.innerHTML = '';
+                d.stats.forEach(s=>{
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td class="stat-name">${s.stat.name}</td><td class="stat-value">${s.base_stat}</td>`;
+                    mStats.appendChild(tr);
+                });
+
+            } catch(err){
+                mName.textContent = 'Error cargando datos';
+                mAbilities.textContent = '';
+                mStats.innerHTML = '<tr><td colspan="2" class="modal-empty">No se pudieron cargar los detalles.</td></tr>';
+                console.error(err);
+            }
+        });
+    });
+    </script>
+</body>
+</html>

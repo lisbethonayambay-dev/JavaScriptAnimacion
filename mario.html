@@ -1,0 +1,68 @@
+﻿<!doctype html>
+<html>
+
+<head>
+    <meta charset=utf-8 />
+    <title>Super Mario HTML5 Test</title>
+    <link href="Content/style.css" rel="stylesheet" />
+    <link rel="stylesheet" href="estilos.css">
+</head>
+
+<body>
+     <nav class="top-nav" aria-label="Main menu">
+        <a href="index.html">Inicio</a>
+        <a href="pokeapi.html">Pokédex</a>
+        <a href="animacion.html">Animación</a>
+        <a href="mario.html">Mario</a>
+    </nav>
+    <div id="presentation" class="overlay">
+        <div class="overlay-card">
+            <h1>Super Mario</h1>
+            <p>Mueve con las flechas. Salta con la barra espaciadora. Presiona Iniciar para jugar.</p>
+            <div class="overlay-buttons">
+                <button id="startGameBtn" class="btn">Iniciar</button>
+                <button id="exitGameBtn" class="btn btn-exit">Salir</button>
+            </div>
+        </div>
+    </div>
+    <div id="game">
+        <div id="world">
+        </div>
+        <div id="coinNumber" class="gauge">0</div>
+        <div id="coin" class="gaugeSprite"></div>
+        <div id="liveNumber" class="gauge">0</div>
+        <div id="live" class="gaugeSprite"></div>
+    </div>
+    <script>
+        window.GAME_AUTO_START = false;
+        (function(){
+            function hidePresentation(){ var el = document.getElementById('presentation'); if(el) el.style.display = 'none'; }
+            function startGame(){
+                hidePresentation();
+                if(window.gameLevel && typeof window.gameLevel.start === 'function'){
+                    window.gameLevel.start();
+                    if(window.keys && typeof keys.bind === 'function') keys.bind();
+                } else {
+                    window.doStartOnReady = true;
+                }
+            }
+            document.addEventListener('DOMContentLoaded', function(){
+                var start = document.getElementById('startGameBtn');
+                var exit = document.getElementById('exitGameBtn');
+                if(start) start.addEventListener('click', startGame);
+                if(exit) exit.addEventListener('click', function(){ location.href = 'index.html'; });
+            });
+        })();
+    </script>
+    <script src="https://ajax.googleapis.com/ajax/libs/jquery/1.7.2/jquery.min.js"></script>
+    <script src="Scripts/testlevels.js"></script>
+    <script src="Scripts/oop.js"></script>
+    <script src="Scripts/keys.js"></script>
+    <script src="Scripts/constants.js"></script>
+    <script src="Scripts/main.js"></script>
+    
+    <div id="aura" aria-hidden="true"></div>
+    <script src="miscript.js" defer></script>
+</body>
+
+</html>

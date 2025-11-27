@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Animación - Visualizador de Audio</title>
+    <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+    <nav class="top-nav" aria-label="Main menu">
+        <a href="index.html">Inicio</a>
+        <a href="pokeapi.html">Pokédex</a>
+        <a href="animacion.html">Animación</a>
+        <a href="mario.html">Mario</a>
+    </nav>
+
+    <div class="page-wrap">
+        <h1 id="welcome">Visualizador de Audio🎧</h1>
+        <div class="subtitle">Gráfica de ecualizador que responde al audio (archivo o micrófono)</div>
+
+        <div class="visualizer-wrap">
+            <div class="viz-controls">
+                <label class="btn">Seleccionar audio/video <input id="file" type="file" accept="audio/*,video/*" style="display:none"></label>
+                <button id="btn-play" class="btn">Play / Pause</button>
+                <button id="btn-mic" class="btn">Usar micrófono</button>
+                <button id="btn-stop" class="btn">Detener</button>
+            </div>
+
+            <canvas id="viz" class="viz-canvas" width="1024" height="220"></canvas>
+            <video id="preview" style="display:none;width:100%;max-height:300px;margin-top:12px;border-radius:8px;background:#000" controls playsinline></video>
+            <audio id="previewAudio" style="display:none"></audio>
+            <div class="viz-note">Consejo: selecciona un archivo de audio o usa el micrófono. Toca Play para pausar/reanudar.</div>
+        </div>
+    </div>
+
+    <div id="aura" aria-hidden="true"></div>
+    <script src="miscript.js" defer></script>
+
+    <script>
+    document.addEventListener('DOMContentLoaded', ()=>{
+        const fileEl = document.getElementById('file');
+        const btnPlay = document.getElementById('btn-play');
+        const btnMic = document.getElementById('btn-mic');
+        const btnStop = document.getElementById('btn-stop');
+        const canvas = document.getElementById('viz');
+        const ctx = canvas.getContext('2d');
+
+        let audioCtx = null;
+        let analyzer = null;
+        let source = null;
+        let dataArray = null;
+        let bufferLength = 0;
+        let mediaEl = null; // can be Audio or Video element
+        let micStream = null;
+        let rafId = null;
+        const preview = document.getElementById('preview');
+
+        function ensureAudio(){
+            if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            if(!analyzer){
+                analyzer = audioCtx.createAnalyser();
+                analyzer.fftSize = 256;
+                bufferLength = analyzer.frequencyBinCount;
+                dataArray = new Uint8Array(bufferLength);
+            }
+        }
+
+        function connectSourceToAnalyzer(s){
+            if(source) try{ source.disconnect(); }catch(e){}
+            source = s;
+            // connect source into analyser; do NOT connect analyser to destination to avoid duplicate audio
+            source.connect(analyzer);
+        }
+
+        async function handleFile(file){
+            stopAll();
+            ensureAudio();
+            const url = URL.createObjectURL(file);
+            // create audio or video element depending on file type
+            if(file.type && file.type.startsWith('video')){
+                // use the visible preview <video> as the media element so playback and analyser share the same element
+                preview.src = url; preview.style.display = 'block';
+                mediaEl = preview;
+                mediaEl.crossOrigin = 'anonymous';
+                const src = audioCtx.createMediaElementSource(mediaEl);
+                connectSourceToAnalyzer(src);
+                try{ await audioCtx.resume(); }catch(e){}
+                try{ analyzer.connect(audioCtx.destination); }catch(e){}
+                // mute the media element so audio comes only from the AudioContext output
+                try{ mediaEl.muted = true; }catch(e){}
+                try{ await mediaEl.play(); }catch(e){}
+            } else {
+                // use hidden audio element for audio files
+                const pa = document.getElementById('previewAudio');
+                pa.src = url; pa.style.display = 'none';
+                mediaEl = pa;
+                mediaEl.crossOrigin = 'anonymous';
+                const src = audioCtx.createMediaElementSource(mediaEl);
+                connectSourceToAnalyzer(src);
+                try{ await audioCtx.resume(); }catch(e){}
+                try{ analyzer.connect(audioCtx.destination); }catch(e){}
+                try{ mediaEl.muted = true; }catch(e){}
+                try{ await mediaEl.play(); }catch(e){}
+                preview.style.display = 'none';
+            }
+            draw();
+        }
+
+        async function handleMic(){
+            stopAll();
+            ensureAudio();
+            try{
+                micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+                const src = audioCtx.createMediaStreamSource(micStream);
+                connectSourceToAnalyzer(src);
+                draw();
+            }catch(err){
+                alert('No se pudo acceder al micrófono: ' + err.message);
+            }
+        }
+
+        function stopAll(){
+            if(rafId) cancelAnimationFrame(rafId);
+            if(mediaEl){ try{ mediaEl.pause(); }catch(e){} try{ mediaEl.src = ''; }catch(e){} mediaEl = null; }
+            if(preview){ preview.pause(); preview.src = ''; preview.style.display = 'none'; }
+            if(micStream){ micStream.getTracks().forEach(t=>t.stop()); micStream = null; }
+            if(source){ try{ source.disconnect(); }catch(e){} source = null; }
+            if(analyzer && audioCtx){ try{ analyzer.disconnect(); }catch(e){} }
+            // keep audioCtx alive for quicker restart
+            clearCanvas();
+        }
+
+        function clearCanvas(){
+            ctx.setTransform(1,0,0,1,0,0);
+            ctx.clearRect(0,0,canvas.width,canvas.height);
+            ctx.fillStyle = 'rgba(245,245,250,0.6)';
+            ctx.fillRect(0,0,canvas.width,canvas.height);
+        }
+
+        function draw(){
+            if(!analyzer) return;
+            analyzer.getByteFrequencyData(dataArray);
+            const cw = canvas.width;
+            const ch = canvas.height;
+            ctx.clearRect(0,0,cw,ch);
+            const gradient = ctx.createLinearGradient(0,0,0,ch);
+            gradient.addColorStop(0,'#ff8fb3');
+            gradient.addColorStop(0.5,'#ffd27a');
+            gradient.addColorStop(1,'#b4f6c1');
+            const barWidth = Math.max(2, Math.floor((cw/ (window.devicePixelRatio || 1)) / bufferLength));
+            for(let i=0;i<bufferLength;i++){
+                const v = dataArray[i];
+                const percent = v / 255;
+                const height = percent * (ch / (window.devicePixelRatio || 1));
+                const x = i * barWidth;
+                ctx.fillStyle = gradient;
+                ctx.fillRect(x, (ch / (window.devicePixelRatio || 1)) - height, barWidth - 1, height);
+            }
+            rafId = requestAnimationFrame(draw);
+        }
+
+        // Resize canvas for DPR
+        function resizeCanvas(){
+            const ratio = window.devicePixelRatio || 1;
+            const w = canvas.clientWidth || canvas.width;
+            const h = canvas.clientHeight || canvas.height;
+            canvas.width = Math.floor(w * ratio);
+            canvas.height = Math.floor(h * ratio);
+            ctx.setTransform(1,0,0,1,0,0);
+            ctx.scale(ratio, ratio);
+            clearCanvas();
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // Controls
+        fileEl.addEventListener('change', (e)=>{
+            const f = e.target.files && e.target.files[0];
+            if(f) handleFile(f);
+        });
+
+        btnMic.addEventListener('click', ()=>{ handleMic(); });
+
+        btnPlay.addEventListener('click', async ()=>{
+            if(!mediaEl) return; // nothing to play
+            try{
+                if(audioCtx && audioCtx.state === 'suspended') await audioCtx.resume();
+            }catch(e){ console.warn('Could not resume audioCtx', e); }
+
+            // Toggle playback reliably and await the promise from play()
+            try{
+                if(mediaEl.paused){
+                    const p = mediaEl.play();
+                    if(p && p.then) await p.catch(()=>{});
+                } else {
+                    mediaEl.pause();
+                }
+            }catch(err){
+                console.warn('Play/pause failed', err);
+            }
+        });
+
+        btnStop.addEventListener('click', ()=>{ stopAll(); });
+
+        // allow clicking label to open file dialog
+        document.querySelector('.viz-controls label').addEventListener('click', ()=>{ fileEl.click(); });
+    });
+    </script>
+</body>
+</html>
